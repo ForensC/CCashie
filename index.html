@@ -162,7 +162,16 @@ async function fetchSheet(sheetName) {
   const json = JSON.parse(text.replace(/^[^(]+\(/, '').replace(/\);?\s*$/, ''));
   if (json.status !== 'ok') throw new Error(json.errors?.[0]?.message || 'Sheets error');
   const rows = (json.table.rows || []).map(r =>
-    (r.c || []).map(c => c ? (c.f ?? c.v) : null)
+    (r.c || []).map(c => {
+      if (!c || c.v == null) return null;
+      if (typeof c.v === 'string' && c.v.startsWith('Date(')) return c.f || c.v;
+      // Percentage cells: normalise to decimal (45.65% → 0.4565)
+      if (c.f && typeof c.f === 'string' && c.f.replace(/,/g,'').trim().endsWith('%')) {
+        const pv = parseFloat(c.f.replace(/,/g,''));
+        return isNaN(pv) ? c.v : pv / 100;
+      }
+      return c.v;
+    })
   );
   cache[sheetName] = rows;
   return rows;
@@ -329,7 +338,7 @@ function renderPassive() {
 // ══════════════════════════════════════════════════════════════
 function renderActive() {
   const rows = cache[SHEETS.active] || [];
-  const data = rows.slice(3).filter(r => r[0] && r[0] !== '合計');
+  const data = rows.slice(3).filter(r => r[0] && r[0] !== '合計' && typeof r[0] === 'string' && parseFloat(r[2]) > 0);
 
   // YTD base: row index 1 (sheet row 2), col N (index 13)
   const ytdBase = parseFloat(rows[1]?.[13]) || null;
@@ -344,7 +353,7 @@ function renderActive() {
     const ret = parseFloat(r[7]);
     return `<tr>
       <td class="blu">${r[0]}</td>
-      <td style="font-size:11px;color:var(--text2)">${r[1]==='US'?'🇺🇸':'🇹🇼'} ${r[1]||''}</td>
+      <td style="font-size:11px;color:var(--text2)">${r[1]==='US'?'🇺🇸 美股':'🇹🇼 台股'}</td>
       <td class="mn">${fmt.n(parseFloat(r[2]))}</td>
       <td class="mn">${parseFloat(r[3]).toFixed(2)}</td>
       <td class="mn">${parseFloat(r[4]).toFixed(2)}</td>
